@@ -13,12 +13,12 @@ training stack are in [epode-lab/epode](https://github.com/epode-lab/epode); inf
 | [`odyssey/posttrain/`](odyssey/posttrain/) | Odyssey 15B post-training towards a long-context reasoning model (December 2026, in progress): single-GPU training engine (trunk, expert slices, full parameters on a 288 GB card, long rows with layer recomputation), SFT / DPO / long-context training / RL with verifiable rewards, fast evaluation suite incl. IFBench, Multi-IF, BFCL and long-context benchmarks, Jinja chat template with tool calling for `transformers`, long-document and function-calling data pipelines |
 | [`odyssey/thinking/`](odyssey/thinking/) | Reasoning fine-tuning of Odyssey 15B: self-distilled thinking data, trainer (routed experts frozen, one 96 GB GPU), IFEval / maths / code evaluation of thinking checkpoints |
 | [`odyssey/rl/`](odyssey/rl/) | Large-batch RL rows for Odyssey 15B: verified sampling, function-writing tasks, row builders, RL rounds and merging the RL model back into the base |
-| [`small_models_v0/`](small_models_v0/) | The pipeline that produced the released Note, Verse and Canto Instruct models: data generation (behaviour, instruction following, distillation), selection, evaluation (`ev2/`) and release tools |
+| [`small_models_v0/`](small_models_v0/) | The pipeline that produced the Note, Verse and Canto Instruct models of the model cards: data generation (behaviour, instruction following, distillation), selection, evaluation (`ev2/`) and release tools |
 | [`saga/`](saga/) | Saga 7B post-training: Instruct chat, the English chat and tool-use model (`chat_en/`), the coder variant, pruning and the 2B dense distillation experiments |
 
 ## Chat format
 
-The chat format is rendered at token-id level (`v1/code/chat_render.py`), the same as the released Instruct models.
+The chat format is rendered at token-id level (`v1/code/chat_render.py`), the same as the Instruct models of the model cards.
 Note, Verse, Saga and Odyssey:
 
 ```
@@ -33,7 +33,7 @@ tokens or `<|end|>` in pretraining, so before training their embeddings are set 
 
 ## Results
 
-### Released Instruct models (each model card's own harness)
+### Instruct models of the model cards (each model card's own harness)
 
 | | IFEval | GSM8K (chat) | natural stop % | repetition % | MMLU (5-shot) |
 |---|---:|---:|---:|---:|---:|
@@ -44,30 +44,30 @@ tokens or `<|end|>` in pretraining, so before training their embeddings are set 
 
 ### Post-training v1, round 1 (one night on one B300)
 
-Measured with the v1 harness against the released models. GSM8K and MATH-500 are 0-shot chat with `math_verify`; IFEval is
+Measured with the v1 harness against the model-card models. GSM8K and MATH-500 are 0-shot chat with `math_verify`; IFEval is
 prompt-level strict; stop and repetition rates come from 300 open prompts (200 English, 100 Chinese).
 
 | Model | avg8 | MMLU | C-Eval | CMMLU | IFEval | GSM8K | MATH-500 | stop % | repetition % |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| released Note Instruct | 59.18 | 32.15 | 26.89 | 29.26 | 46.95 | 8.19 | 5.6 | 100.0 | 0.67 |
+| Note Instruct (model card) | 59.18 | 32.15 | 26.89 | 29.26 | 46.95 | 8.19 | 5.6 | 100.0 | 0.67 |
 | v1 Note (SFT + DPO) | 59.11 | 35.04 | 29.49 | 30.05 | 27.54 | 14.10 | 8.0 | 91.33 | 6.67 |
-| released Verse Instruct | 63.62 | 39.40 | 30.83 | 32.06 | 51.76 | 27.07 | 19.6 | 99.67 | 3.00 |
+| Verse Instruct (model card) | 63.62 | 39.40 | 30.83 | 32.06 | 51.76 | 27.07 | 19.6 | 99.67 | 3.00 |
 | v1 Verse (SFT + DPO) | 63.58 | 40.44 | 28.38 | 31.55 | 35.30 | 27.67 | 14.6 | 91.67 | 5.67 |
-| released Canto Instruct | 68.08 | 47.09 | 36.70 | 36.40 | 54.34 | 50.19 | 29.8 | 99.67 | 1.00 |
+| Canto Instruct (model card) | 68.08 | 47.09 | 36.70 | 36.40 | 54.34 | 50.19 | 29.8 | 99.67 | 1.00 |
 | v1 Canto | 68.01 | 47.14 | 36.63 | 36.39 | 55.08 | 49.58 | 30.0 | 100.0 | 1.33 |
 
-No family beat the released model on every metric, so nothing was released from this round.
+No family beat the model-card model on every metric, so none replaced it.
 
 ### Post-training v1, round 2 (self-sampled RFT and weight interpolation, one H100)
 
-Self-distillation that keeps only the model's own verified answers, then interpolation with the released model
-(released + 0.7 × (candidate − released)):
+Self-distillation that keeps only the model's own verified answers, then interpolation with the model-card model
+(model card + 0.7 × (candidate − model card)):
 
-- **Note 0.5B**, interpolation 0.7: avg8 59.30, IFEval 47.50 prompt / 59.95 instruction level (+1.1 / +1.3 over the released model),
+- **Note 0.5B**, interpolation 0.7: avg8 59.30, IFEval 47.50 prompt / 59.95 instruction level (+1.1 / +1.3 over the model-card model),
   with knowledge benchmarks back within noise.
 - **Verse 1B**, interpolation 0.7: avg8 63.76 (level), IFEval 50.83 / 62.35 (+2.0 / +1.4), MATH-500 19.4 (+1.2), natural stop
   99.33 % → 100 %, repetition 3.0 % → 2.33 %.
-- **Canto 3.3B**: the released model stays; the candidates gained IFEval but lost a little on GSM8K, MATH and avg8.
+- **Canto 3.3B**: the model-card model stays; the candidates gained IFEval but lost a little on GSM8K, MATH and avg8.
 
 ### Odyssey 15B, chat post-training (in progress)
 
@@ -111,7 +111,7 @@ HumanEval is the open problem: the thinking model writes reasoning where a code 
   data does not.
 - Chat-style code distillation lowered HumanEval by about 8 points on Saga 7B; plain code data does not.
 - Self-distillation (keep only the model's own verified answers) steadily improves instruction following, stopping and maths, but
-  adds almost no knowledge; interpolating with the released model keeps most of the gain and brings knowledge back.
+  adds almost no knowledge; interpolating with the model-card model keeps most of the gain and brings knowledge back.
 - New special tokens with tied embeddings were hard to train (they never closed, or repeated themselves); plain-text tags made of
   trained tokens work.
 

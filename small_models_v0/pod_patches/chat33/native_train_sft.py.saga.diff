@@ -1,0 +1,11 @@
+--- native_train_sft.py.bak_saga	2026-11-28 17:14:16
++++ native_train_sft.py	2026-11-28 17:14:16
+@@ -182,7 +182,7 @@
+     emb = model.emb.base.weight if hasattr(model.emb, "base") else model.emb.weight
+     if c.seq != expected["seq"] or emb.shape[0] != expected["vocab_size"] or model.head.weight.shape[0] != expected["vocab_size"]:
+         raise ValueError("Loaded checkpoint architecture does not match the native token contract")
+-    if kind in ("note05b", "verse1b") and model.head.weight is not emb:
++    if kind in ("note05b", "verse1b", "saga7b") and model.head.weight is not emb:
+         raise ValueError("Note/Verse must retain tied input/output embeddings")
+     if kind == "canto3b" and model.head.weight is emb:
+         raise ValueError("Canto must retain its untied output head")

@@ -1,0 +1,12 @@
+{
+ "out": "/opt/posttrain_v1/data/mix_note_pilot2m",
+ "raw_dir": "/opt/posttrain_v1/data/raw",
+ "tokenizer": "/opt/posttrain_v1/weights/note_cfg/tokenizer.json",
+ "decontam_index": "/opt/posttrain_v1/data/decontam/index_v1c.pkl",
+ "seed": 1219,
+ "max_keep_per_source": 3000,
+ "dev_per_source": 64,
+ "limits": {"min_user": 3, "max_user": 1024, "min_asst": 8, "max_asst": 512, "max_total": 2048, "max_rep4": 0.2, "max_line_rep": 0.25},
+ "budgets": {"magpie": 540000, "dolci": 270000, "constraints": 270000, "rewrite": 162000, "summarize": 162000,
+             "omi2": 270000, "numina": 108000, "magicoder": 216000}
+}

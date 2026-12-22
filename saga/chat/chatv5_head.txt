@@ -1,0 +1,11 @@
+#!/bin/bash
+# Saga Chat v5 (2026-11-28 08:35. The chat line has been tied to SFT v4, which contains the KodCode
+# chat-style code distill. Coder2 showed that this data costs about 8 HumanEval points (27.4 -> 35.4 when removed), so every chat
+# model sits at HE ~27-29 versus 34.8 for the base x24q.
+# This run rebuilds the chat line without it, then repeats the two DPO steps that worked:
+#   - chat1: IF pairs checked by IFEval + anti-loop pairs;
+#   - chat2: round-1 chat-quality RLAIF pairs + 2,500 IF pairs + anti-loop pairs.
+# The pairs were sampled from the SFT v4 line, a close policy.
+# Goal: chat2's IFEval / maths / pairwise wins, with HumanEval back near the base.
+# Disk on pod M is at 98%, so the intermediate DPO checkpoint and every HF export go to /dev/shm. The SFT and the final model
+# go to disk.

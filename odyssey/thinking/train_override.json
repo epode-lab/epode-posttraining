@@ -1,0 +1,1 @@
+{"no_ckpt_layers": "auto", "try": [20, 16, 12, 8, 4], "gpu_gb": 94.0, "margin_gb": 6.0}

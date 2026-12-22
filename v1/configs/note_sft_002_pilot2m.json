@@ -1,0 +1,10 @@
+{
+ "experiment": "note-sft-002-pilot2m",
+ "model_dir": "/opt/posttrain_v1/weights/Note-0.5B-Base",
+ "train": "/opt/posttrain_v1/data/mix_note_pilot2m/train.jsonl",
+ "dev": "/opt/posttrain_v1/data/mix_note_pilot2m/dev.jsonl",
+ "out": "/opt/posttrain_v1/runs/002_note_sft_pilot2m",
+ "lr": 3e-5, "beta1": 0.9, "beta2": 0.95, "eps": 1e-8, "weight_decay": 0.01, "max_grad_norm": 1.0,
+ "epochs": 1, "micro_bs": 8, "grad_accum": 4, "warmup_ratio": 0.03, "max_len": 2048, "seed": 42,
+ "eval_every": 20, "save_every": 0, "router_lr_mult": 0.1, "init_special": true
+}

@@ -1,0 +1,48 @@
+# IFEval-first track for Note, one round of on-policy preference optimisation with a verifier reward (ifrl.py).
+# Round 5+: adaptive curriculum (IFRL_ADAPT), teacher rescue of all-fail prompts, IFRL_MAXNEW.
+# usage: job_ifrl5.sh MODEL KIND INIT_RUN ROUND N K SEED ANTIREP_PAIRS
+# The policy samples K answers (T 0.8, top-p 0.95) per new constraint request; pairs = passing vs failing samples of the same
+# prompt. ~1,000 of R2's anti-repetition pairs are mixed in only to hold the stop / repetition floor.
+set -e
+M=$1; K=$2; INIT=$3; RND=$4; NP=$5; KS=$6; SEED=$7; AP=$8
+PYO=/opt/omni-tide-20261102/.venv/bin/python; C=/opt/epode_data2/code/data2; E=/opt/epode_ev2/code/ev2; D=/opt/epode_data2
+W=/opt/epode_posttrain_upgrade_20261126/weights; POL=/opt/epode_runs/$INIT/hf
+RT=/opt/epode_posttrain_upgrade_20261126/eval_runtime/note_verse/modeling_epode.py
+NAME=ifrl${RND}_$M
+[ -s $D/pairs_$NAME.prompts.jsonl ] || (cd $C && $PYO ifrl.py build $NAME $NP $KS $SEED)
+# sampling: one process: 4 parallel shards were no faster (GPU-bound)
+if [ ! -f $D/pairs_$NAME.gen_out.jsonl.done ]; then
+  split -n l/1 -d $D/pairs_$NAME.gen_in.jsonl $D/pairs_$NAME.shard_
+  for s in 00; do
+    GEN_TEMP=0.8 GEN_TOP_P=0.95 $PYO $E/gen.py --engine epode --kind $K --model $POL --runtime $RT --batch 384 \
+      --requests $D/pairs_$NAME.shard_$s --outs $D/pairs_$NAME.shard_$s.out & done
+  wait
+  for s in 00; do [ $(wc -l < $D/pairs_$NAME.shard_$s.out) -eq $(wc -l < $D/pairs_$NAME.shard_$s) ] || { echo "shard $s incomplete"; exit 1; }; done
+  cat $D/pairs_$NAME.shard_0?.out > $D/pairs_$NAME.gen_out.jsonl && touch $D/pairs_$NAME.gen_out.jsonl.done
+fi
+# teacher rescue: prompts where all K student samples failed get one greedy answer from the local Qwen3-30B-A3B-Instruct
+if [ ! -f $D/pairs_$NAME.teacher_out.jsonl.done ]; then
+  (cd $C && $PYO ifrl.py rescue $NAME)
+  GEN_STREAM=1 VLLM_MAX_SEQS=512 VLLM_KV_GB=40 /opt/vllm-venv/bin/python $E/gen.py --engine vllm --model /opt/saga_chat/models/qwen3_30b_fp8 \
+    --gpu-util 0.30 --requests $D/pairs_$NAME.teacher_in.jsonl --outs $D/pairs_$NAME.teacher_out.jsonl && touch $D/pairs_$NAME.teacher_out.jsonl.done
+fi
+(cd $C && $PYO ifrl.py assemble $NAME)
+python3 - $D/pairs_$NAME.jsonl $AP $D/pairs_${NAME}_mix.jsonl <<'PY'
+import json, random, sys
+a, ap, out = sys.argv[1:]
+A = [json.loads(l) for l in open(a)]
+B = [json.loads(l) for l in open(ap)]; random.Random(9).shuffle(B); B = B[:1000]
+rows = A + B; random.Random(10).shuffle(rows)
+open(out, "w").writelines(json.dumps(r, ensure_ascii=False) + "\n" for r in rows)
+print("IFRL_MIX", len(A), "verifier pairs +", len(B), "anti-repetition")
+PY
+R=/opt/epode_runs/$NAME
+[ -f $R/hf/model.safetensors ] || $PYO $C/dpo_train.py --kind $K --init $POL/model.safetensors --orig-hf $W/$M --pairs $D/pairs_${NAME}_mix.jsonl --out $R \
+    --objective apo_zero --beta 0.1 --lr 5e-6 --epochs 2
+# IFEval first (minutes after training), then the rest; Multi-IF (the slowest task) runs in parallel under NAME_mif
+$PYO $E/run_eval.py --name ${NAME}_ife --engine epode --kind $K --model $R/hf --tasks ifeval
+$PYO $E/ifheld.py $INIT ${NAME}_ife
+$PYO $E/run_eval.py --name ${NAME}_mif --engine epode --kind $K --model $R/hf --tasks multiif &
+$PYO $E/run_eval.py --name $NAME --engine epode --kind $K --model $R/hf --tasks chat_open,mtc,ifeval,gsm8k,math500,humanevalplus,mbppplus
+wait
+echo IFRL_DONE

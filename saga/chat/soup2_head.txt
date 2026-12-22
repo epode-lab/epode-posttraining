@@ -1,0 +1,7 @@
+#!/bin/bash
+# Soup batch 2 (2026-11-28 07:00), after the Coder round-2 eval.
+#  - The 50/50 DPO v3m x Chat v3 soup is the best-balanced chat model so far: MT-Bench 3.20 vs 3.31, it beats DPO v3m pairwise
+#    18-14, and keeps IFEval 60.3. It trails on Chinese empathy and rewriting.
+#  - So this batch tries a DPO-v3m-heavier 60/40 mix, and a three-way average with Chat v2.
+#  - For the Coder side: Coder2 x F3 50/50 (F3 is still best on HumanEval 36.6 / GSM8K 73.6; Coder2 has MMLU 55.3).
+# Soups and HF exports live in /dev/shm (pod M disk 98%).

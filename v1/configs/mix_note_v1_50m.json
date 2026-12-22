@@ -1,0 +1,31 @@
+{
+ "out": "/opt/posttrain_v1/data/mix_note_v1_50m",
+ "raw_dir": "/opt/posttrain_v1/data/teacher_v1/raw",
+ "tokenizer": "/opt/posttrain_v1/weights/Note-0.5B-Base/tokenizer.json",
+ "decontam_index": "/opt/posttrain_v1/data/decontam/index_v1d.pkl",
+ "seed": 1220,
+ "dev_per_source": 100,
+ "limits": {
+  "min_user": 3,
+  "max_user": 1024,
+  "min_asst": 2,
+  "max_asst": 320,
+  "max_total": 2048,
+  "max_rep4": 0.2,
+  "max_line_rep": 0.25
+ },
+ "budgets": {
+  "magpie": 11000000,
+  "dolci": 6000000,
+  "constraints": 3000000,
+  "tulu_if": 5000000,
+  "rewrite": 3000000,
+  "summarize": 4000000,
+  "omi2": 5000000,
+  "numina": 2000000,
+  "gsm8k_train": 2000000,
+  "magicoder": 3000000,
+  "smoltalk_zh": 6000000,
+  "alpaca_zh": 2000000
+ }
+}

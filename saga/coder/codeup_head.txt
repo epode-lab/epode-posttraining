@@ -1,0 +1,9 @@
+#!/bin/bash
+# Saga Coder code push (2026-11-28-- large-scale code DPO + completion-format distillation). Coder2 (no KodCode
+# chat-style code) is the base: HumanEval 35.37 / HE+ 31.1 / MBPP+ 61.38; F3 still leads at 36.59 / 32.93. Coder round 2 had only
+# 336 code pairs. This uses the whole decontaminated KodCode pool with tests (Coder2 saw none of it):
+#  1. 20,000 tasks -> Qwen3.8-Flash-Next writes one self-contained module (docstring'd functions, no chat prose); unit tests decide;
+#     the kept modules join the replay stream (replay_v6) as plain 'signature + docstring + body' text
+#  2. Coder4 = Coder2 + continued SFT (maths / format retention + replay_v6 at 0.5), evaluated
+#  3. 12,000 other tasks x 6 samples from Coder4 -> unit-test pairs (+1,000 anti-loop) -> DPO -> Coder4d, evaluated
+# Runs after the Chat v5 evaluation; the pruning pipeline waits for CODEUP_DONE. HF exports in /dev/shm (disk at 99%).

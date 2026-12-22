@@ -1,0 +1,12 @@
+#!/bin/bash
+# Saga 7B expert pruning (2026-11-28; goal: fewer total parameters, judged on avg8 / MMLU,
+# other metrics may dip slightly).
+# 22 MoE layers x 44 experts (top-4, 1024 ff) + a shared expert; the experts hold ~6.1B of 6.93B parameters.
+# Base: SFT v5, the chat SFT without KodCode code. Pruning happens at the SFT stage because the recovery is SFT, and a recovery
+# SFT after DPO would wash out the preference tuning.
+#  1. Calibrate on the SFT v5 validation rows: per-expert REAP score (router-weighted output norm), frequency and gate mass.
+#  2. For N in 32 / 24 / 36 experts per layer (about 5.3B / 3.9B / 5.9B total; active parameters unchanged, still top-4):
+#     keep the top-N by REAP, recover with 150 steps of SFT on pack_v5 (lr 5e-5), redo the chat1 DPO (IF + anti-loop) and the
+#     chat2 DPO (chat quality), then the full evaluation plus one chat-suite pass.
+#     EPODE_SAGA_CFG points every loader at kf7b65_e{N}_cfg.json.
+# Pod M disk is at 98%, so intermediates live in /dev/shm and only the final pruned chat model of each level goes to disk.

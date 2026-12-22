@@ -1,0 +1,5 @@
+#!/bin/bash
+# Saga Coder round 2 (2026-11-28 06:15). Coder2 is the maths / code SFT without the KodCode chat-style distill (HumanEval 35.37,
+# HE+ 31.1, GSM8K 71.57, MMLU 55.28). This adds an on-policy maths / code DPO, the step that moved coder1 by HE +0.6, GSM8K +0.5
+# and chat GSM8K +0.9. Pairs come from Coder2 samples on the 14,522 maths + code prompts never used in SFT (Math-Verify, unit
+# tests), plus anti-loop pairs. Runs after the chat soups; HF exports go to /dev/shm because the pod M disk is at 98%.

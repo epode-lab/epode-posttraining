@@ -1,0 +1,31 @@
+--- contracts.py.bak_saga	2026-11-28 17:14:16
++++ contracts.py	2026-11-28 17:14:16
+@@ -18,7 +18,9 @@
+     "note05b": {"vocab_size": 49152, "eot_id": 0, "end_id": 9, "seq": 4096},
+     "verse1b": {"vocab_size": 49152, "eot_id": 0, "end_id": 9, "seq": 4096},
+     "canto3b": {"vocab_size": 100352, "eot_id": 100257, "end_id": 100265, "seq": 4096},
++    "saga7b": {"vocab_size": 65536, "eot_id": 0, "end_id": 9, "seq": 4096},
+ }
++TOKENIZER_65536_SHA256 = "053e1cfe0807f7fdf3d6327111d32f775b57778b445c5fd91acef06c604f3b9a"
+ TOKENIZER_49152_SHA256 = "7d5bb75d1020b8cdcb9593dcb18c781e1df1ae82960dc4f16aaeda1368a249a4"
+ CL100K_RANKS_SHA256 = "3494aad2103f500f737237788f1e4c5237da95faba58dec1c2327e5b20024443"
+ 
+@@ -68,6 +70,9 @@
+     if kind in ("note05b", "verse1b"):
+         if identity.get("family") != "bpe49152" or identity.get("sha256") != TOKENIZER_49152_SHA256:
+             raise ValueError("49152-vocabulary tokenizer token mapping is not the verified native mapping")
++    elif kind == "saga7b":
++        if identity.get("family") != "bpe65536_r1" or identity.get("sha256") != TOKENIZER_65536_SHA256:
++            raise ValueError("Saga 65536-vocabulary tokenizer mapping is not the verified native mapping")
+     elif identity.get("family") != "cl100k_base" or identity.get("ranks_sha256") != CL100K_RANKS_SHA256:
+         raise ValueError("Canto tokenizer rank mapping differs from the verified native mapping")
+     if identity.get("plain_content_no_control_tokens") is not True:
+@@ -162,7 +167,7 @@
+     eos = (ids == meta["end_id"]) & (mask == 1)
+     if np.any(eos.sum(1) == 0):
+         raise ValueError("Sample row lacks a supervised assistant end token")
+-    if kind in ("note05b", "verse1b") and np.any(mask[np.isin(ids, [4, 5, 6])]):
++    if kind in ("note05b", "verse1b", "saga7b") and np.any(mask[np.isin(ids, [4, 5, 6])]):
+         raise ValueError("Role headers must be unsupervised")
+     if kind == "canto3b" and np.any(mask[ids == 100264]):
+         raise ValueError("Canto IM_START headers must be unsupervised")

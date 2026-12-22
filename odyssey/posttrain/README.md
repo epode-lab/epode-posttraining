@@ -108,8 +108,9 @@ direction, at 10 % lower throughput (37,810 vs 41,835 tokens / s) and a 30 GB de
 | s030 (start) | — | — | 60.4 | 45.0 | — |
 | r001 | in-process | 20 × 128 | 62.2 | 47.0 | ≈ 95 s |
 | r002, round 20 | colocated vLLM | 20 × 256 | 60.8 | 45.2 | ≈ 17 s |
+| r002, final | colocated vLLM | 40 × 256 | 63.0 | 45.0 | ≈ 17 s |
 
-Short runs move the scores by at most two points and the training reward stays flat: about half of the prompts get all-correct or
+Short runs move the scores by at most about two and a half points and the training reward barely moves (r002: 0.28 to 0.30): about half of the prompts get all-correct or
 all-wrong answers and carry no signal. The sampling farm (`serving/`) now measures the pass rate of every pool prompt, so RL draws
 only prompts with 1 to 6 of 8 answers correct, and the colocated sampler makes rounds 5.6 times faster, which allows hundreds of rounds.
 

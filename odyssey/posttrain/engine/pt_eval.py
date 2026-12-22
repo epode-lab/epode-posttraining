@@ -61,8 +61,9 @@ def letter_new(a):
 
 
 def _run_code(prog, timeout=10):
-    with tempfile.NamedTemporaryFile("w", suffix=".py", delete=False, dir=os.environ.get("TMPDIR", "/tmp")) as f: f.write(prog); p = f.name
-    try: return subprocess.run([sys.executable, "-I", p], capture_output=True, timeout=timeout, cwd=os.path.dirname(p)).returncode == 0
+    with tempfile.NamedTemporaryFile("w", suffix=".py", delete=False, dir=os.environ.get("TMPDIR", "/tmp")) as f: f.write(prog + "\n\nprint('__PT_PASS__')\n"); p = f.name   # passes only if the tests run to the end (sys.exit(0) in a reply is a fail)
+    try:
+        r = subprocess.run([sys.executable, "-I", p], capture_output=True, text=True, timeout=timeout, cwd=os.path.dirname(p)); r = (r.returncode == 0 and "__PT_PASS__" in r.stdout); return r
     except Exception: return False
     finally:
         try: os.unlink(p)

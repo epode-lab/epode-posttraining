@@ -1,0 +1,14 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "epode-vllm-plugin"
+version = "0.1.0"
+description = "Registers the Odyssey (Epode MoE) model with vLLM"
+
+[project.entry-points."vllm.general_plugins"]
+epode = "epode_vllm_plugin:register"
+
+[tool.setuptools]
+py-modules = ["epode_vllm_plugin", "epode_vllm", "epode_vllm_ext"]

@@ -8,7 +8,7 @@ code; nothing here is a release yet. The base is the steep-ramp checkpoint avera
 
 | Folder | What it is |
 |---|---|
-| [`engine/`](engine/) | Training and evaluation engine: hand-written forward and backward pass (`fast_train4.py`), trainable parameter groups and expert slices (`pt_engine.py`), long rows with layer recomputation and a length-aware query factor (`pt_lc_engine.py`), AdamW with fp32 master weights and bf16 moments (`pt_opt.py`), SFT, DPO, long-context training, RL (`pt_sft.py`, `pt_dpo.py`, `pt_lc.py`, `pt_rl.py`), the long-lived job runner (`pt_runner.py`), the fast evaluation suite (`pt_eval.py`, `pt_if_ext.py`, `pt_tools_eval.py`, `pt_lm_eval.py`), and the correctness tests (`test_tiny.py`, `verify_pt.py`, `verify_full.py`) |
+| [`engine/`](engine/) | Training and evaluation engine: hand-written forward and backward pass (`fast_train4.py`), trainable parameter groups and expert slices (`pt_engine.py`), long rows with layer recomputation and a length-aware query factor (`pt_lc_engine.py`), AdamW with fp32 master weights and bf16 moments (`pt_opt.py`), SFT, DPO, long-context training, RL (`pt_sft.py`, `pt_dpo.py`, `pt_lc.py`, `pt_rl.py`), the colocated vLLM sampler for RL (`pt_vllm.py`), the long-lived job runner (`pt_runner.py`), the fast evaluation suite (`pt_eval.py`, `pt_if_ext.py`, `pt_tools_eval.py`, `pt_lm_eval.py`), and the correctness tests (`test_tiny.py`, `verify_pt.py`, `verify_full.py`) |
 | [`data/`](data/) | Chat layout at token-id level (`ody_chat.py`, with function calling), builders of the SFT sets, multiple-choice rows, preference pairs, a re-scorer |
 | [`compat/`](compat/) | Jinja chat template (tool calling included) that reproduces the training token ids, a builder of a directory that plain `transformers` loads with `AutoModelForCausalLM`, and the tests of both |
 | [`longctx/`](longctx/) | Long-context benchmarks (RULER 13 tasks, needle grid, LongBench, LongBench v2, InfiniteBench, MRCR, NoLiMa) run inside the runner, and the patches that add the length-aware query factor and temperature sampling to the fast inference path |
@@ -17,6 +17,7 @@ code; nothing here is a release yet. The base is the steep-ramp checkpoint avera
 | [`lcreason/code/`](lcreason/code/) | Generators of long-context code-reasoning tasks whose answers come from executing the code (6 families, 8K to 128K tokens) or from static analysis of real repositories |
 | [`reasoning/`](reasoning/) | Reasoning mode (`/think` switch, plain-text `<think>` tags): format, row builder from verified samples, two-mode answer extraction, reward and advantage utilities for GRPO |
 | [`sampler/`](sampler/) | Problem pools, verified sampling through the vLLM port, reward-filtered rows |
+| [`serving/`](serving/) | vLLM port with tensor / expert parallel loading and RL weight sync, parallel-layout benchmarks, the sampling farm and its selection of RL prompts, SFT rows and DPO pairs |
 
 ## What is trained
 
@@ -42,6 +43,19 @@ bit). On the real 15B model (B300, 2 × 1,024 tokens, all 15.12B parameters) the
 | 32,768 | 3.0 s | 10,923 | 61 GB | layer recomputation |
 | 65,536 | 7.15 s | 9,166 | 76 GB | layer recomputation |
 | 131,072 | 21.7 s | 6,032 | 71 GB | recomputation, checkpoints in host memory |
+
+## Throughput (one B300, optimizer included)
+
+| Setting | Row length | Step | Tokens / s | Peak memory |
+|---|---|---|---|---|
+| Trunk, packed SFT rows | ≤ 2K | 2.86 s | 43,195 | — |
+| Full parameters, packed SFT rows | ≤ 2K | 3.05 s | ≈ 47,600 (steady) | — |
+| Full parameters, long rows | 16,384 | 0.39 s | 42,010 | 215 GB |
+| Full parameters, long rows | 32,768 | 0.82 s | 39,961 | 253 GB |
+| Full parameters, layer recomputation | 65,536 | 2.42 s | 27,081 | 202 GB |
+| Full parameters, layer recomputation | 131,072 | 6.43 s | 20,384 | 233 GB |
+
+Recomputation reproduces the stored tape (gradient cosine 0.999982). Full-parameter steps cost about 6 % more than trunk-only steps.
 
 ## Results so far (fast suite, greedy, zero-shot, chat layout)
 
@@ -78,6 +92,26 @@ conversations, 44,063 validated calls, plus 7,919 When2Call preference pairs) is
 | base + query factor at inference only | — | 39.75 | 21.84 | 11.56 | — | 65.0 | 40.0 | 20.0 | — |
 | s030 (chat SFT) | 66.32 | 37.56 | 21.19 | 11.48 | 100 | 60.0 | 32.5 | 20.0 | — |
 | 40-step 32K pilot (4.4M tokens, a pipeline check) | 65.64 | 42.21 | 23.7 | 11.78 | 100 | 60.0 | 37.5 | 20.0 | — |
+| 400 steps, 58M tokens, 4K–32K, trunk (q10) | 67.76 | 56.32 | 30.65 | 18.84 | 100 | 80.0 | 40.0 | 25.0 | — |
+| same, full parameters, experts at 0.5 × learning rate (q11) | 69.28 | 55.18 | 31.75 | 17.54 | 100 | 77.5 | 40.0 | 25.0 | — |
+
+**Trunk-only against full-parameter long-context training (same data, steps and order, base = step-37,750 average).** Both lift
+RULER at 8K by 15 points and at 32K by 6–7 points over the base after only 58M tokens; long-context scores are equal within noise.
+Full-parameter training kept the short skills slightly better (IFEval 44.18 vs 43.44, GSM8K 61.8 vs 60.4, MATH-500 47.4 vs 45.4,
+HumanEval 49.39 vs 46.95; natural stops 97.0 % vs 96.3 %; loops 3.7 % vs 4.0 %), each difference within noise but all in one
+direction, at 10 % lower throughput (37,810 vs 41,835 tokens / s) and a 30 GB delta instead of 3 GB.
+
+**RL with verifiable rewards (GRPO, maths pool, 8 answers per prompt, temperature 1, ≤ 512 tokens, learning rate 2e-6, trunk, from s030)**
+
+| Run | Sampler | Rounds × prompts | GSM8K | MATH-500 | Round time |
+|---|---|---|---|---|---|
+| s030 (start) | — | — | 60.4 | 45.0 | — |
+| r001 | in-process | 20 × 128 | 62.2 | 47.0 | ≈ 95 s |
+| r002, round 20 | colocated vLLM | 20 × 256 | 60.8 | 45.2 | ≈ 17 s |
+
+Short runs move the scores by at most two points and the training reward stays flat: about half of the prompts get all-correct or
+all-wrong answers and carry no signal. The sampling farm (`serving/`) now measures the pass rate of every pool prompt, so RL draws
+only prompts with 1 to 6 of 8 answers correct, and the colocated sampler makes rounds 5.6 times faster, which allows hundreds of rounds.
 
 The model was pretrained at 4,096 tokens: retrieval is perfect within that length and falls quickly beyond it; chat SFT neither helps
 nor hurts. On held-out books the per-position loss stops improving after 4K (2.349 at 4–8K, 2.404 at 8–16K, 2.421 at 16–32K). The
@@ -102,9 +136,8 @@ LongBench, LongBench v2, MRCR, NoLiMa, InfiniteBench, RULER QA sources): 203M gr
 
 ## Next
 
-1. On the B300: speed and memory probes, then a like-for-like 32K long-context comparison of trunk-only and full-parameter training.
-2. Long-context continued training (mixed 8K–128K rows, query factor on, chat replay), judged by RULER retention against 4K, the needle
-   grid, LongBench / InfiniteBench and per-position loss, with RealBench and the short suite as guards.
-3. RL with verifiable rewards (`engine/pt_rl.py`, in-process sampling) for maths and code; reasoning mode from verified self-samples.
+1. Long RL runs (150+ rounds) on prompts with signal from the farm, mixing instruction following, code and maths.
+2. Long-context continued training at scale (1,200 steps, 16K–64K rows, chat replay), then RULER / needle to 64K and the short suite.
+3. Rejection-sampling SFT and on-policy DPO from the farm's verified answers; reasoning mode from verified self-samples.
 4. Tool data, multi-turn and Chinese constraint data in the SFT mix; DPO for loops and for when to call a tool.
 5. Re-run the recipe on the latest pretraining average and pass the full official suite with no metric regressing.

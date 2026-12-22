@@ -19,6 +19,9 @@ One round
      (negative advantages are multiplied by neg_scale). One optimizer step per round, so the samples are exactly on-policy (no ratio needed).
      rft: reward-filtered training: only verified answers, weight 1, the shortest `keep` distinct ones per prompt (plain supervised step).
   5. Optional anchor: `anchor.tokens` supervised tokens of ordinary SFT rows are added to the same step (keeps the chat behaviour in place).
+Sampler: by default the in-process generator; with "sampler": {"kind": "vllm", "model_dir": ..., "gpu_mem": 0.3} a vLLM server on the same GPU
+(pt_vllm.py) samples instead, and the trained parameters are pushed into it after every optimizer step (still exactly on-policy up to
+bf16 numerics). A greedy comparison against the in-process generator on 8 prompts is logged at the start ("sampler_check").
 Logged per round: share of verified answers, share of prompts with at least one, share of prompts that gave signal, answer length, loss,
 gradient norm, sampling and training seconds. Every `eval_every` rounds the fast evaluation runs on `eval_tasks`."""
 import json, math, os, random, re, subprocess, sys, tempfile, time
@@ -31,13 +34,14 @@ from pt_engine import lr_mult_exact
 from pt_eval import generate
 
 DEFAULTS = dict(groups="attn,norm,shared,dense,emb", algo="grpo", rounds=10, prompts=192, k=8, temp=1.0, max_new=512, lr=2e-6, lr_mult={}, clip=1.0, beta1=0.9, beta2=0.95,
-                adv_clip=3.0, neg_scale=1.0, keep=2, seed=1222, micro_tokens=11000, gen_bs=128, gen_budget=72000, eval_every=0, eval_tasks=None, anchor=None, expert_k=0, warmup_rounds=2)
+                adv_clip=3.0, neg_scale=1.0, keep=2, sampler=None, top_p=1.0, seed=1222, micro_tokens=11000, gen_bs=128, gen_budget=72000, eval_every=0, eval_tasks=None, anchor=None, expert_k=0, warmup_rounds=2)
 END = 9
 
 
 def _run_code(prog, timeout=10):
-    with tempfile.NamedTemporaryFile("w", suffix=".py", delete=False, dir=os.environ.get("TMPDIR", "/tmp")) as f: f.write(prog); p = f.name
-    try: return subprocess.run([sys.executable, "-I", p], capture_output=True, timeout=timeout, cwd=os.path.dirname(p)).returncode == 0
+    with tempfile.NamedTemporaryFile("w", suffix=".py", delete=False, dir=os.environ.get("TMPDIR", "/tmp")) as f: f.write(prog + "\n\nprint('__PT_PASS__')\n"); p = f.name   # passes only if the tests run to the end (sys.exit(0) in a reply is a fail)
+    try:
+        r = subprocess.run([sys.executable, "-I", p], capture_output=True, text=True, timeout=timeout, cwd=os.path.dirname(p)); r = (r.returncode == 0 and "__PT_PASS__" in r.stdout); return r
     except Exception: return False
     finally:
         try: os.unlink(p)
@@ -118,13 +122,35 @@ def train(cfg, model, eng_all, R, ev=None, say=print):
     def rec(**kw):
         lf.write(json.dumps(kw) + "\n"); lf.flush()
     rec(event="start", algo=cfg["algo"], pool=len(pool), rounds=cfg["rounds"], prompts=cfg["prompts"], k=k, temp=cfg["temp"], trained_params=eng.n_train, groups=cfg["groups"])
-    t_all = time.time(); hist = []
+    t_all = time.time(); hist = []; smp = None
+    if cfg["sampler"]:
+        from pt_vllm import VllmSampler
+        smp = VllmSampler(cfg["sampler"], out); rec(event="sampler_up", seconds=smp.start())
+        sync_names = sorted({n.split("::")[0] for n, _ in eng.named})
+        rec(event="sampler_sync", **smp.sync(model, sync_names))
+        R0 = [R.prompt([{"role": "user", "content": r["prompt"]}]) for r in pool[-8:]]; rec(event="sampler_check", **smp.check(model, R0))
+        if cfg.get("sampler_compare"):                                  # same prompts, both samplers, temperature sampling: stop / length / reward
+            rows_c = pool[-8 - cfg["sampler_compare"]:-8]; Pc = [R.prompt([{"role": "user", "content": r["prompt"]}]) for r in rows_c]
+            for nm, oc in (("vllm", smp.sample(Pc, k, cfg["temp"], cfg["max_new"], cfg["top_p"])),
+                           ("in_process", generate(model, [p for p in Pc for _ in range(k)], cfg["max_new"], bs=cfg["gen_bs"], budget=cfg["gen_budget"], temp=cfg["temp"]))):
+                rw_c = rewards(rows_c, [R.reply_text(ids) for ids, _ in oc], [st for _, st in oc], k)
+                rec(event="sampler_compare", sampler=nm, answers=len(oc), ok_rate=round(sum(rw_c) / len(rw_c), 4), stop=round(sum(st for _, st in oc) / len(oc), 4),
+                    mean_len=round(sum(len(ids) for ids, _ in oc) / len(oc), 1))
+    try:
+        return _rounds(cfg, model, eng, opt, R, ev, say, pool, rng, k, out, lf, sf, rec, t_all, hist, smp, sync_names if smp else None, arows if cfg["anchor"] else None)
+    finally:
+        if smp is not None: smp.stop()
+
+
+def _rounds(cfg, model, eng, opt, R, ev, say, pool, rng, k, out, lf, sf, rec, t_all, hist, smp, sync_names, arows):
+    cursor = 0; aq = []; dev = next(model.parameters()).device
     for rd in range(1, cfg["rounds"] + 1):
         if cursor + cfg["prompts"] > len(pool): rng.shuffle(pool); cursor = 0
         rows = pool[cursor:cursor + cfg["prompts"]]; cursor += cfg["prompts"]
         P = [R.prompt([{"role": "user", "content": r["prompt"]}]) for r in rows]
         t0 = time.time()
-        o = generate(model, [p for p in P for _ in range(k)], cfg["max_new"], bs=cfg["gen_bs"], budget=cfg["gen_budget"], temp=cfg["temp"])
+        if smp is not None: o = smp.sample(P, k, cfg["temp"], cfg["max_new"], cfg["top_p"])
+        else: o = generate(model, [p for p in P for _ in range(k)], cfg["max_new"], bs=cfg["gen_bs"], budget=cfg["gen_budget"], temp=cfg["temp"])
         t_gen = time.time() - t0; texts = [R.reply_text(ids) for ids, _ in o]; stopped = [s for _, s in o]
         rw = rewards(rows, texts, stopped, k); adv, used = advantages(rw, k, cfg["algo"], cfg["adv_clip"], cfg["neg_scale"], cfg["keep"], texts)
         seqs = []
@@ -159,6 +185,8 @@ def train(cfg, model, eng_all, R, ev=None, say=print):
                     eng.zero_grads(); torch.cuda.empty_cache(); eng.recompute = True
             gn = opt.step(lr=lr, clip=cfg["clip"]); stat.update(loss=round(loss, 5), gnorm=round(gn, 4), lr=lr, train_s=round(time.time() - t1, 1))
             if not math.isfinite(loss): rec(event="nan", round=rd); raise RuntimeError("loss is not finite")
+            if smp is not None:
+                sy = smp.sync(model, sync_names); stat.update(sync_s=round(sy["write_s"] + sy["load_s"], 1))
         rec(**stat); hist.append(stat["ok_rate"]); say(f"rl {cfg['name']} round {rd}: {json.dumps({k_: stat[k_] for k_ in ('ok_rate', 'solved', 'signal', 'stop', 'mean_len', 'gen_tok_s', 'train_rows') if k_ in stat})}")
         if ev is not None and cfg["eval_every"] and rd % cfg["eval_every"] == 0 and rd < cfg["rounds"]:
             e = ev.run(model, os.path.join(out, f"eval_r{rd}.json"), cfg["eval_tasks"]); rec(event="eval", round=rd, **{k_: v for k_, v in e.items() if not k_.endswith(("_s", "_len"))})

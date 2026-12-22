@@ -1,0 +1,44 @@
+{#- Epode / Odyssey chat template v1 (2026-12-22). Same token layout as data/ody_chat.py:
+    <|eot|> [<|system|>\n SYSTEM] <|user|>\n USER <|assistant|>\n REPLY <|reserved_0|> ...
+    Tools (Hermes / Qwen convention, so the stock "hermes" tool parsers of vLLM and SGLang work):
+      the function signatures go into the system block inside <tools></tools>;
+      an assistant call is  <tool_call>\n{"name": ..., "arguments": {...}}\n</tool_call>;
+      tool results come back in a user turn inside <tool_response></tool_response>. -#}
+{{- '<|eot|>' -}}
+{%- set ns = namespace(sys='', start=0) -%}
+{%- if messages and messages[0]['role'] == 'system' -%}
+  {%- set ns.sys = messages[0]['content'] -%}{%- set ns.start = 1 -%}
+{%- endif -%}
+{%- if tools -%}
+  {{- '<|system|>\n' -}}
+  {%- if ns.sys -%}{{- ns.sys + '\n\n' -}}{%- endif -%}
+  {{- '# Tools\n\nYou may call one or more functions to assist with the user query.\n\nYou are provided with function signatures within <tools></tools> XML tags:\n<tools>' -}}
+  {%- for tool in tools -%}{{- '\n' + (tool | tojson) -}}{%- endfor -%}
+  {{- '\n</tools>\n\nFor each function call, return a json object with function name and arguments within <tool_call></tool_call> XML tags:\n<tool_call>\n{"name": <function-name>, "arguments": <args-json-object>}\n</tool_call>' -}}
+{%- elif ns.sys -%}
+  {{- '<|system|>\n' + ns.sys -}}
+{%- endif -%}
+{%- for message in messages[ns.start:] -%}
+  {%- if message['role'] == 'user' -%}
+    {{- '<|user|>\n' + message['content'] -}}
+  {%- elif message['role'] == 'system' -%}
+    {{- '<|system|>\n' + message['content'] -}}
+  {%- elif message['role'] == 'assistant' -%}
+    {{- '<|assistant|>\n' -}}
+    {%- if message['content'] -%}{{- message['content'] -}}{%- endif -%}
+    {%- if message.tool_calls -%}
+      {%- for tc in message.tool_calls -%}
+        {%- set fn = tc.function if tc.function is defined else tc -%}
+        {%- if loop.index0 > 0 or message['content'] -%}{{- '\n' -}}{%- endif -%}
+        {{- '<tool_call>\n{"name": "' + fn.name + '", "arguments": ' -}}
+        {%- if fn.arguments is string -%}{{- fn.arguments -}}{%- else -%}{{- fn.arguments | tojson -}}{%- endif -%}
+        {{- '}\n</tool_call>' -}}
+      {%- endfor -%}
+    {%- endif -%}
+    {{- '<|reserved_0|>' -}}
+  {%- elif message['role'] == 'tool' -%}
+    {%- if loop.index0 == 0 or messages[ns.start + loop.index0 - 1]['role'] != 'tool' -%}{{- '<|user|>' -}}{%- endif -%}
+    {{- '\n<tool_response>\n' + message['content'] + '\n</tool_response>' -}}
+  {%- endif -%}
+{%- endfor -%}
+{%- if add_generation_prompt -%}{{- '<|assistant|>\n' -}}{%- endif -%}

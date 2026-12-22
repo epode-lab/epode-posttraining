@@ -10,6 +10,7 @@ training stack are in [epode-lab/epode](https://github.com/epode-lab/epode); inf
 | Folder | What it is |
 |---|---|
 | [`v1/`](v1/) | Post-training v1 for Note 0.5B, Verse 1B and Canto 3.3B (December 2026): source preparation, filters, decontamination, mix building, local-teacher distillation, SFT and DPO trainers, self-sampled RFT, weight interpolation, the full chat evaluation suite, and the run scripts of every round |
+| [`odyssey/posttrain/`](odyssey/posttrain/) | Odyssey 15B post-training towards a long-context reasoning model (December 2026, in progress): single-GPU training engine (trunk, expert slices, full parameters on a 288 GB card, long rows with layer recomputation), SFT / DPO / long-context training / RL with verifiable rewards, fast evaluation suite incl. IFBench, Multi-IF, BFCL and long-context benchmarks, Jinja chat template with tool calling for `transformers`, long-document and function-calling data pipelines |
 | [`odyssey/thinking/`](odyssey/thinking/) | Reasoning fine-tuning of Odyssey 15B: self-distilled thinking data, trainer (routed experts frozen, one 96 GB GPU), IFEval / maths / code evaluation of thinking checkpoints |
 | [`odyssey/rl/`](odyssey/rl/) | Large-batch RL rows for Odyssey 15B: verified sampling, function-writing tasks, row builders, RL rounds and merging the RL model back into the base |
 | [`small_models_v0/`](small_models_v0/) | The pipeline that produced the released Note, Verse and Canto Instruct models: data generation (behaviour, instruction following, distillation), selection, evaluation (`ev2/`) and release tools |
@@ -67,6 +68,16 @@ Self-distillation that keeps only the model's own verified answers, then interpo
 - **Verse 1B**, interpolation 0.7: avg8 63.76 (level), IFEval 50.83 / 62.35 (+2.0 / +1.4), MATH-500 19.4 (+1.2), natural stop
   99.33 % → 100 %, repetition 3.0 % → 2.33 %.
 - **Canto 3.3B**: the released model stays; the candidates gained IFEval but lost a little on GSM8K, MATH and avg8.
+
+### Odyssey 15B, chat post-training (in progress)
+
+From the step-37,750 pretraining average, trunk trained (1.53B parameters), one H100 NVL; fast suite, greedy, zero-shot
+(details and every run in [`odyssey/posttrain/`](odyssey/posttrain/)):
+
+| | IFEval | Multi-IF en | GSM8K | MATH-500 | HumanEval | MMLU | C-Eval | LogiQA | stop % | loop % |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| base | 38.82 | 21.33 | 60.8 | 43.0 | 43.9 | 43.33 | 42.5 | 28.11 | 94.67 | 13.33 |
+| SFT (teacher set + multiple-choice rows) | 52.5 | 30.22 | 60.4 | 45.0 | 48.78 | 50.83 | 48.33 | 35.94 | 98.67 | 2.33 |
 
 ### Odyssey 15B, thinking fine-tuning
 

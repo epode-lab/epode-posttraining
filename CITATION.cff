@@ -1,0 +1,16 @@
+cff-version: 1.2.0
+message: "If you use this work, please cite it as below."
+title: "Epode Post-training: SFT, Preference Training and Reinforcement Learning for Sparse MoE Language Models"
+type: software
+authors:
+  - family-names: Li
+    given-names: Yin
+    affiliation: "School of Computer Science, University of Birmingham"
+repository-code: "https://github.com/epode-lab/epode-posttraining"
+license: Apache-2.0
+date-released: 2026-12-23
+keywords:
+  - post-training
+  - reinforcement-learning
+  - language-models
+  - mixture-of-experts

@@ -9,16 +9,16 @@ training stack are in [epode-lab/epode](https://github.com/epode-lab/epode); inf
 
 | Folder | What it is |
 |---|---|
-| [`v1/`](v1/) | Post-training v1 for Note 0.5B, Verse 1B and Canto 3.3B (December 2026): source preparation, filters, decontamination, mix building, local-teacher distillation, SFT and DPO trainers, self-sampled RFT, weight interpolation, the full chat evaluation suite, and the run scripts of every round |
+| [`small_models/v1/`](small_models/v1/) | Post-training v1 for Note 0.5B, Verse 1B and Canto 3.3B (December 2026): source preparation, filters, decontamination, mix building, local-teacher distillation, SFT and DPO trainers, self-sampled RFT, weight interpolation, the full chat evaluation suite, and the run scripts of every round |
 | [`odyssey/posttrain/`](odyssey/posttrain/) | Odyssey 15B post-training towards a long-context reasoning model (December 2026, in progress): single-GPU training engine (trunk, expert slices, full parameters on a 288 GB card, long rows with layer recomputation), SFT / DPO / long-context training / RL with verifiable rewards, fast evaluation suite incl. IFBench, Multi-IF, BFCL and long-context benchmarks, Jinja chat template with tool calling for `transformers`, long-document and function-calling data pipelines |
 | [`odyssey/thinking/`](odyssey/thinking/) | Reasoning fine-tuning of Odyssey 15B: self-distilled thinking data, trainer (routed experts frozen, one 96 GB GPU), IFEval / maths / code evaluation of thinking checkpoints |
 | [`odyssey/rl/`](odyssey/rl/) | Large-batch RL rows for Odyssey 15B: verified sampling, function-writing tasks, row builders, RL rounds and merging the RL model back into the base |
-| [`small_models_v0/`](small_models_v0/) | The pipeline that produced the Note, Verse and Canto Instruct models of the model cards: data generation (behaviour, instruction following, distillation), selection, evaluation (`ev2/`) and release tools |
+| [`small_models/v0/`](small_models/v0/) | The pipeline that produced the Note, Verse and Canto Instruct models of the model cards: data generation (behaviour, instruction following, distillation), selection, evaluation (`ev2/`) and release tools |
 | [`saga/`](saga/) | Saga 7B post-training: Instruct chat, the English chat and tool-use model (`chat_en/`), the coder variant, pruning and the 2B dense distillation experiments |
 
 ## Chat format
 
-The chat format is rendered at token-id level (`v1/code/chat_render.py`), the same as the Instruct models of the model cards.
+The chat format is rendered at token-id level (`small_models/v1/code/chat_render.py`), the same as the Instruct models of the model cards.
 Note, Verse, Saga and Odyssey:
 
 ```

@@ -1,6 +1,6 @@
 # Saga 7B English chat
 
-English chat and tool-use fine-tuning of Saga 7B Instruct (LoRA). Results: [`docs/POSTTRAINING_RESULTS.md`](../../../docs/POSTTRAINING_RESULTS.md) §2.
+English chat and tool-use fine-tuning of Saga 7B Instruct (LoRA). Results: [`docs/POSTTRAINING_RESULTS.md`](https://github.com/epode-lab/epode/blob/main/docs/POSTTRAINING_RESULTS.md) §2.
 
 | Part | Files |
 |---|---|

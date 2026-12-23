@@ -17,10 +17,13 @@ concurrency:
 # the Epode repositories (https://github.com/epode-lab/.github/blob/main/.github/workflows/python-ci.yml).
 jobs:
   ci:
-    # The chat renderer: token layout, loss mask and removal of control strings, on CPU with the tokenizer library only.
+    # The chat renderer, what each trainer family must get right (SFT, DPO, RL, AdamW, interpolation) and the self-tests kept next to the
+    # code (long-context generators, reasoning pipeline, the engines on a tiny random model), on CPU.
     uses: epode-lab/.github/.github/workflows/python-ci.yml@main
     with:
       lint: ruff check --select E9,F63,F7 .
-      install: python -m pip install "pytest>=8" "tokenizers>=0.19,<0.23"
-      check-imports: tokenizers
+      install: |
+        python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+        python -m pip install "pytest>=8" numpy "transformers>=4.56,<5" "tokenizers>=0.19,<0.23"
+      check-imports: torch, numpy, transformers, tokenizers
       test: python -m pytest -q tests

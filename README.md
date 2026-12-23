@@ -119,6 +119,31 @@ HumanEval is the open problem: the thinking model writes reasoning where a code 
 - New special tokens with tied embeddings were hard to train (they never closed, or repeated themselves); plain-text tags made of
   trained tokens work.
 
+## Tests
+
+```bash
+pip install -e ".[dev]" --extra-index-url https://download.pytorch.org/whl/cpu
+python -m pytest
+```
+
+CPU only, about a minute, run in CI on Python 3.10 and 3.12:
+
+| Test | What it checks |
+|---|---|
+| `tests/test_chat_render.py` | the chat renderer: token layout, loss mask, end token, control strings typed inside a message |
+| `tests/test_trainers.py` | SFT (loss weights at the predicting position, batching, step token counts), DPO (layout, mask, the weighted gradient equals the gradient of the DPO loss), RL (GRPO advantages, clipping, negative scale, rejection-sampled selection, weight alignment), the compact AdamW against `torch.optim.AdamW`, weight interpolation |
+| `tests/test_selftests.py` | runs the self-tests kept next to their code: `lcreason/code/test_code.py`, `reasoning/test_reasoning.py`, and `engine/test_tiny.py` (the engines on a tiny random Epode model: gradients against autograd, expert slices, the length-aware query factor, optimizer steps, delta round trips) |
+
+Checks that need a GPU, model weights or the Odyssey tokenizer, run on the training machine:
+
+| Script | Needs |
+|---|---|
+| `odyssey/posttrain/engine/test_vllm_sampler.py MODEL_DIR` | a GPU, vLLM and a model folder: the colocated RL sampler and weight push |
+| `odyssey/posttrain/compat/test_hf_load.py DIR` | a model folder: loading with plain `transformers` |
+| `odyssey/posttrain/compat/test_template.py`, `odyssey/posttrain/tools/tc_test_template.py` | the Odyssey tokenizer and training conversations: the Jinja template against the renderer |
+| `odyssey/posttrain/longctx/longx_selftest.py` | the Odyssey tokenizer: long-context request building |
+| `small_models/v1/code/compile_test.py MODEL_DIR TRAIN.jsonl` | a GPU: timing of `torch.compile` on the training path |
+
 ## Licence
 
 Apache-2.0, see [LICENSE](LICENSE).

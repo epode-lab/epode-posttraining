@@ -66,8 +66,11 @@ MMLU and LogiQA use the letter extraction of 12-22 (last explicit "answer is X")
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | base (step-37,750 average) | 38.82 | 18.33 | 21.33 / 20.89 | 60.8 | 43.0 | 43.0 | 43.9 | 43.6 | 43.33 | 42.5 | 28.11 | 94.67 | 13.33 |
 | SFT, teacher set, 1 epoch (s020) | 52.13 | 22.67 | 26.44 / 25.78 | 60.8 | 41.33 | 45.6 | 50.61 | 43.8 | 34.08 | 39.33 | 25.04 | 95.0 | 5.67 |
-| **SFT, teacher set + multiple-choice rows (s030)** | **52.5** | 20.67 | **30.22** / 24.44 | 60.4 | 43.83 | 45.0 | 48.78 | 45.6 | **50.83** | **48.33** | **35.94** | **98.67** | **2.33** |
+| **SFT, teacher set + multiple-choice rows (s030)** | 52.5 | 20.67 | 30.22 / 24.44 | 60.4 | 43.83 | 45.0 | 48.78 | 45.6 | 50.83 | 48.33 | 35.94 | **98.67** | **2.33** |
 | DPO on own failures, from a 300-step SFT (d001) | 50.46 | 23.0 | 27.78 / 24.22 | 63.4 | 42.83 | 42.6 | 49.39 | 45.8 | 39.67 | 43.83 | 27.19 | 99.33 | 2.0 |
+| GRPO, maths, 20 × 128, from s030 (r001) | 54.53 | 22.33 | 28.22 / 23.78 | 63.4 | 44.0 | 44.4 | 47.56 | 45.6 | 50.33 | 49.17 | 35.64 | 97.0 | 3.33 |
+| GRPO, maths, 40 × 256, from s030 (r002) | 53.79 | 21.33 | 30.67 / 23.33 | 63.0 | 43.0 | 45.0 | 47.56 | 45.6 | 50.58 | 49.67 | 35.64 | 96.33 | 3.0 |
+| **GRPO, instructions + code + maths, 150 × 256, from s030 (r003)** | **60.44** | 22.33 | **33.33 / 27.33** | **64.4** | **44.17** | 44.2 | **50.0** | **47.2** | **51.83** | **50.33** | **36.71** | 96.67 | 2.67 |
 
 - **Teacher answers beat the original dataset answers.** On the same 10 sources the teacher-written set gives MATH-500 45.0 against 41.8, HumanEval 49.4 against 47.0, and loop rate 5.7 % against 16.3 %.
 - **Multiple-choice rows fixed a format problem, not lost knowledge.** After plain SFT about 30 % of MMLU replies reasoned first and never stated a letter (11 % for the base model). Accuracy among replies that did state a letter stayed at 48–49 %. Short answer-first multiple-choice rows (53,939, overlap-checked against the test sets, see `data/build_mc.py`) brought MMLU to 50.8. C-Eval and LogiQA went past the base model as well, although LogiQA itself is not in that data.
@@ -109,10 +112,19 @@ direction, at 10 % lower throughput (37,810 vs 41,835 tokens / s) and a 30 GB de
 | r001 | in-process | 20 × 128 | 62.2 | 47.0 | ≈ 95 s |
 | r002, round 20 | colocated vLLM | 20 × 256 | 60.8 | 45.2 | ≈ 17 s |
 | r002, final | colocated vLLM | 40 × 256 | 63.0 | 45.0 | ≈ 17 s |
+| r003, instructions + code + maths, prompts with signal | colocated vLLM | 150 × 256 | 64.4 | 44.2 | ≈ 25 s |
 
-Short runs move the scores by at most about two and a half points and the training reward barely moves (r002: 0.28 to 0.30): about half of the prompts get all-correct or
-all-wrong answers and carry no signal. The sampling farm (`serving/`) now measures the pass rate of every pool prompt, so RL draws
-only prompts with 1 to 6 of 8 answers correct, and the colocated sampler makes rounds 5.6 times faster, which allows hundreds of rounds.
+Short maths-only runs move the scores by at most two and a half points and the training reward barely moves (r002: 0.28 to 0.30):
+about half of the prompts get all-correct or all-wrong answers and carry no signal. **r003** draws its instruction-following and code
+prompts from the sampling farm's prompts with signal (1 to 6 of 8 answers correct) and adds 12,000 maths prompts: 69 % of the prompts
+carry signal, the training reward rises from 0.36 to 0.54 over 150 rounds and is still rising. Against s030 it gains IFEval +7.9,
+Multi-IF +3.1 / +2.9, GSM8K +4.0, HumanEval +1.2, MBPP +1.6, MMLU +1.0, C-Eval +2.0 and BFCL 18.94 → 21.56 (irrelevance 92.08), and
+loses MATH-500 −0.8, natural stops −2.0 points and loops +0.3 points, which the next stage must recover before release.
+
+**Sampling farm (s030 chat model, 8 verified answers per problem, 14 shards).** Pass rates for 2,592 code, 24,000 instruction and
+100,000 maths problems. Prompts with signal: maths 47,931, instructions 10,749, code 711; the same number of shortest-correct answers
+for rejection-sampling SFT; on-policy pairs (a correct and a wrong answer that both ended by themselves): maths 52,953, instructions
+13,424, code 1,044.
 
 The model was pretrained at 4,096 tokens: retrieval is perfect within that length and falls quickly beyond it; chat SFT neither helps
 nor hurts. On held-out books the per-position loss stops improving after 4K (2.349 at 4–8K, 2.404 at 8–16K, 2.421 at 16–32K). The
@@ -137,8 +149,9 @@ LongBench, LongBench v2, MRCR, NoLiMa, InfiniteBench, RULER QA sources): 203M gr
 
 ## Next
 
-1. Long RL runs (150+ rounds) on prompts with signal from the farm, mixing instruction following, code and maths.
-2. Long-context continued training at scale (1,200 steps, 16K–64K rows, chat replay), then RULER / needle to 64K and the short suite.
-3. Rejection-sampling SFT and on-policy DPO from the farm's verified answers; reasoning mode from verified self-samples.
+1. Weight interpolation of r003 with s030 to recover MATH-500 and natural stops while keeping the instruction-following gain.
+2. Rejection-sampling SFT on the farm's shortest correct answers (with chat replay), then 400-round GRPO on prompts with signal only,
+   with penalties for truncated, overlong and repeating answers and a 768-token limit for maths; on-policy DPO and loop / stop pairs last.
+3. Long-context continued training at scale (1,200 steps, 16K–64K rows, chat replay), then RULER / needle to 64K and the short suite.
 4. Tool data, multi-turn and Chinese constraint data in the SFT mix; DPO for loops and for when to call a tool.
 5. Re-run the recipe on the latest pretraining average and pass the full official suite with no metric regressing.

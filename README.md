@@ -80,6 +80,9 @@ From the step-37,750 pretraining average, trunk trained (1.53B parameters), one 
 | SFT (teacher set + multiple-choice rows) | 52.5 | 30.22 | 60.4 | 45.0 | 48.78 | 50.83 | 48.33 | 35.94 | 98.67 | 2.33 |
 | SFT + GRPO on instructions, code and maths (r003) | **60.44** | **33.33** | **64.4** | 44.2 | **50.0** | **51.83** | **50.33** | **36.71** | 96.67 | 2.67 |
 
+Both chat models answer about half of the English open prompts in Chinese, a defect of the teacher-written SFT set (details and the
+fix in [`odyssey/posttrain/`](odyssey/posttrain/)).
+
 ### Odyssey 15B, thinking fine-tuning
 
 Base: an Odyssey 15B checkpoint average. Trained: attention, shared experts, dense layers and embeddings (1.53B parameters); routed

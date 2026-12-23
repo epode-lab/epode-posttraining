@@ -73,6 +73,12 @@ MMLU and LogiQA use the letter extraction of 12-22 (last explicit "answer is X")
 | **GRPO, instructions + code + maths, 150 × 256, from s030 (r003)** | **60.44** | 22.33 | **33.33 / 27.33** | **64.4** | **44.17** | 44.2 | **50.0** | **47.2** | **51.83** | **50.33** | **36.71** | 96.67 | 2.67 |
 
 - **Teacher answers beat the original dataset answers.** On the same 10 sources the teacher-written set gives MATH-500 45.0 against 41.8, HumanEval 49.4 against 47.0, and loop rate 5.7 % against 16.3 %.
+- **The teacher set also taught the models to answer English questions in Chinese.** On 299 open prompts that are clearly English
+  or Chinese, the share of replies in the prompt's language is 98.3 % for the base model and 98.7 % after SFT on the original dataset
+  answers, but 66.9 % after SFT on the teacher set (s030) and 65.9 % after RL (r003): about half of the English prompts get a Chinese
+  answer. In the teacher set, 22,497 of about 126,700 English prompts have a Chinese answer, and some of those answers belong to a
+  different question. Stop and loop rates do not show it; `open_lang_match` in epode-eval now measures it. In the earlier SFT runs,
+  interpolating halfway back to the base removed it (0–2 of 200 English prompts answered in Chinese).
 - **Multiple-choice rows fixed a format problem, not lost knowledge.** After plain SFT about 30 % of MMLU replies reasoned first and never stated a letter (11 % for the base model). Accuracy among replies that did state a letter stayed at 48–49 %. Short answer-first multiple-choice rows (53,939, overlap-checked against the test sets, see `data/build_mc.py`) brought MMLU to 50.8. C-Eval and LogiQA went past the base model as well, although LogiQA itself is not in that data.
 - **DPO on the model's own looping and constraint-breaking answers** (1,681 pairs, 46 steps) cut loops to 2 % and raised natural stops to 99.3 %.
 - **Training the 8 busiest experts of every layer as well (x001), in plain SFT, gave nothing measurable** over trunk-only training with the same data, learning rate and steps. Dev loss was 1.193 against 1.197; IFEval 45.1 vs 46.0, GSM8K 62.0 vs 60.6, MATH-500 44.8 vs 44.8, HumanEval 46.3 vs 45.7. Whether full-parameter training helps is being tested on capability training (long context, RL) on the B300.
@@ -149,9 +155,11 @@ LongBench, LongBench v2, MRCR, NoLiMa, InfiniteBench, RULER QA sources): 203M gr
 
 ## Next
 
-1. Weight interpolation of r003 with s030 to recover MATH-500 and natural stops while keeping the instruction-following gain.
-2. Rejection-sampling SFT on the farm's shortest correct answers (with chat replay), then 400-round GRPO on prompts with signal only,
+1. Rebuild the teacher set: drop rows whose answer is not in the prompt's language, check that every answer belongs to its prompt, and
+   repeat SFT; `open_lang_match` joins the gate.
+2. Weight interpolation of r003 with s030 to recover MATH-500 and natural stops while keeping the instruction-following gain.
+3. Rejection-sampling SFT on the farm's shortest correct answers (with chat replay), then 400-round GRPO on prompts with signal only,
    with penalties for truncated, overlong and repeating answers and a 768-token limit for maths; on-policy DPO and loop / stop pairs last.
-3. Long-context continued training at scale (1,200 steps, 16K–64K rows, chat replay), then RULER / needle to 64K and the short suite.
-4. Tool data, multi-turn and Chinese constraint data in the SFT mix; DPO for loops and for when to call a tool.
-5. Re-run the recipe on the latest pretraining average and pass the full official suite with no metric regressing.
+4. Long-context continued training at scale (1,200 steps, 16K–64K rows, chat replay), then RULER / needle to 64K and the short suite.
+5. Tool data, multi-turn and Chinese constraint data in the SFT mix; DPO for loops and for when to call a tool.
+6. Re-run the recipe on the latest pretraining average and pass the full official suite with no metric regressing.

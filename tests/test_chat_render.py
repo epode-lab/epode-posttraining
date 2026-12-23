@@ -14,11 +14,15 @@ CONTROL = ["<|eot|>", "<|pad|>", "<|x2|>", "<|x3|>", "<|user|>", "<|assistant|>"
 
 @pytest.fixture(scope="module")
 def tok_file(tmp_path_factory):
-    from tokenizers import Tokenizer, models, pre_tokenizers, decoders, trainers
-    t = Tokenizer(models.BPE())
+    # A byte-level BPE with no merges: the control tokens at their real ids, then the 256 byte symbols (no training step, so it works
+    # with every tokenizers version).
+    from tokenizers import Tokenizer, decoders, models, pre_tokenizers
+    vocab = {t: i for i, t in enumerate(CONTROL)}
+    for ch in pre_tokenizers.ByteLevel.alphabet():
+        vocab.setdefault(ch, len(vocab))
+    t = Tokenizer(models.BPE(vocab=vocab, merges=[]))
     t.pre_tokenizer = pre_tokenizers.ByteLevel(add_prefix_space=False); t.decoder = decoders.ByteLevel()
-    tr = trainers.BpeTrainer(vocab_size=400, special_tokens=CONTROL, initial_alphabet=pre_tokenizers.ByteLevel.alphabet())
-    t.train_from_iterator(["hello world, how are you? fine thanks.\n"] * 50, tr)
+    t.add_special_tokens(CONTROL)
     p = tmp_path_factory.mktemp("tok") / "tokenizer.json"; t.save(str(p)); return str(p)
 
 

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 (2026-12-25)
 
 - `pt_sft.load_rows` caches a file only after it was parsed whole (a file that failed half-way used to be served from the cache
   with the rows read so far).

@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "epode-posttraining"
-version = "0.2.0"
+version = "0.3.0"
 description = "Post-training of the Epode language models: SFT, DPO, rejection-sampled fine-tuning, weight interpolation, thinking fine-tuning, RL with verifiable rewards, long context"
 readme = "README.md"
 license = "Apache-2.0"

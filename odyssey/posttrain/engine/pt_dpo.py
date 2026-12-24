@@ -88,8 +88,8 @@ def train(cfg, model, eng, R):
             loss += float(-torch.nn.functional.logsigmoid(beta * delta).sum()) / n; win += int((delta > 0).sum())
             ww = torch.cat([s + cfg["sft_alpha"], -s])[:, None] * w
             eng.step(x, ww, denom=float(n))
-        gn = opt.step(lr=lr_at(step - 1), clip=cfg["clip"])
-        if not math.isfinite(loss): rec(event="nan", step=step); raise RuntimeError("loss is not finite")
+        if not math.isfinite(loss): rec(event="nan", step=step); raise RuntimeError("loss is not finite; no update was made")
+        gn = opt.step(lr=lr_at(step - 1), clip=cfg["clip"])            # raises before any change on a NaN gradient
         ema = loss if ema is None else 0.9 * ema + 0.1 * loss; acc_e = win / n if acc_e is None else 0.9 * acc_e + 0.1 * win / n
         if step % cfg["log_every"] == 0 or step == total: rec(event="step", step=step, loss=round(loss, 5), ema=round(ema, 5), improved=round(acc_e, 3), lr=lr_at(step - 1), gnorm=round(gn, 4), pairs=n)
     res = dict(event="done", steps=total, seconds=round(time.time() - t1, 1), pairs=len(pairs), final_ema=ema, improved=acc_e)

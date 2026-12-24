@@ -103,8 +103,8 @@ def train(cfg, model, eng=None, log=print):
             t0 = time.time(); loss = 0.0; pad_tok = 0
             for b in group:
                 x, w = to_tensors(rows, b, dev); pad_tok += x.numel(); loss += eng.step(x, w, denom=float(sup))[0]
-            gn = opt.step(lr=lr_at(step), clip=cfg["clip"]); step += 1; seen += pad_tok; sup_seen += sup
-            if not math.isfinite(loss): rec(event="nan", step=step); raise RuntimeError("loss is not finite")
+            if not math.isfinite(loss): rec(event="nan", step=step + 1); raise RuntimeError("loss is not finite; no update was made")
+            gn = opt.step(lr=lr_at(step), clip=cfg["clip"]); step += 1; seen += pad_tok; sup_seen += sup      # raises before any change on a NaN gradient
             ema = loss if ema is None else 0.9 * ema + 0.1 * loss
             if step % cfg["log_every"] == 0 or step == total:
                 rec(event="step", step=step, loss=round(loss, 5), ema=round(ema, 5), lr=lr_at(step - 1), gnorm=round(gn, 4), sup=sup, micro=len(group), s=round(time.time() - t0, 3),

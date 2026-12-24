@@ -228,8 +228,8 @@ def train(cfg, model, eng_all, say=print):
                 rec(event="oom_retry", step=step, recompute=eng.recompute, ckpt=eng.ckpt)
         else: raise RuntimeError("out of memory three times in one step")
         seen += ntok; del micro; t_opt = time.time()
-        gn = opt.step(lr=lr_at(step - 1) * (min(1.0, (step - start) / 10) if start else 1.0), clip=cfg["clip"])
-        if not math.isfinite(loss): rec(event="nan", step=step); raise RuntimeError("loss is not finite")
+        if not math.isfinite(loss): rec(event="nan", step=step); raise RuntimeError("loss is not finite; no update was made")
+        gn = opt.step(lr=lr_at(step - 1) * (min(1.0, (step - start) / 10) if start else 1.0), clip=cfg["clip"])   # raises before any change on a NaN gradient
         ema = loss if ema is None else 0.9 * ema + 0.1 * loss
         if step % cfg["log_every"] == 0 or step == total:
             rec(event="step", step=step, loss=round(loss, 5), ema=round(ema, 5), lr=lr_at(step - 1), gnorm=round(gn, 4), sup=sup, s=round(time.time() - t0, 2),

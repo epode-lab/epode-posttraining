@@ -142,6 +142,48 @@ def train(cfg, model, eng_all, R, ev=None, say=print):
         if smp is not None: smp.stop()
 
 
+def policy_update(cfg, eng, opt, seqs, used, lr, rd, rec, dev, arows=None, aq=None, attempts=3):
+    """One policy update of a round: the backward pass over the advantage-weighted rows (and the anchor rows, if any), then the
+    optimizer step. Returns (loss, gradient norm, anchor queue).
+
+    Out of memory: the partial gradients are dropped and the round is done again with layer recomputation; the anchor queue is restored,
+    so a retry consumes the same rows. After `attempts` failures it raises, and the optimizer never steps on an unfinished backward
+    pass. A non-finite loss raises before the step; a non-finite gradient norm raises inside the step before anything changes."""
+    aq = [] if aq is None else aq
+    for attempt in range(attempts):
+        loss, queue0 = 0.0, list(aq)
+        try:
+            for b in batches(seqs, cfg["micro_tokens"]):
+                x, w = tensors(seqs, b, dev)
+                loss += eng.step(x, w, denom=float(used))[0]
+            if cfg.get("anchor"):                                       # ordinary supervised rows in the same step
+                sup, micro = 0, []
+                while sup < cfg["anchor"]["tokens"]:
+                    if not aq:
+                        aq = pt_sft.make_batches(arows, cfg["micro_tokens"], cfg["seed"], rd)
+                    b = aq.pop()
+                    micro.append(b)
+                    sup += int(sum(arows[i][1][1:].sum() for i in b))
+                for b in micro:
+                    x, w = pt_sft.to_tensors(arows, b, dev)
+                    eng.step(x, w, denom=float(sup) / cfg["anchor"].get("alpha", 1.0))
+            break
+        except torch.OutOfMemoryError:
+            eng.zero_grads()
+            torch.cuda.empty_cache()
+            eng.recompute = True
+            aq = queue0
+            rec(event="oom_retry", round=rd, attempt=attempt + 1)
+    else:
+        rec(event="oom", round=rd)
+        raise RuntimeError(f"out of memory {attempts} times in one round; no update was made")
+    if not math.isfinite(loss):
+        rec(event="nan", round=rd)
+        raise RuntimeError("loss is not finite; no update was made")
+    gn = opt.step(lr=lr, clip=cfg["clip"])                              # raises before any change on a non-finite gradient
+    return loss, gn, aq
+
+
 def _rounds(cfg, model, eng, opt, R, ev, say, pool, rng, k, out, lf, sf, rec, t_all, hist, smp, sync_names, arows):
     cursor = 0; aq = []; dev = next(model.parameters()).device
     for rd in range(1, cfg["rounds"] + 1):
@@ -168,23 +210,8 @@ def _rounds(cfg, model, eng, opt, R, ev, say, pool, rng, k, out, lf, sf, rec, t_
         if seqs and used:
             t1 = time.time(); loss = 0.0
             lr = cfg["lr"] * min(1.0, rd / max(1, cfg["warmup_rounds"]))
-            for attempt in range(3):
-                loss = 0.0
-                try:
-                    for b in batches(seqs, cfg["micro_tokens"]):
-                        x, w = tensors(seqs, b, dev); loss += eng.step(x, w, denom=float(used))[0]
-                    if cfg["anchor"]:                                   # ordinary supervised rows in the same step
-                        sup = 0; micro = []
-                        while sup < cfg["anchor"]["tokens"]:
-                            if not aq: aq = pt_sft.make_batches(arows, cfg["micro_tokens"], cfg["seed"], rd)
-                            b = aq.pop(); micro.append(b); sup += int(sum(arows[i][1][1:].sum() for i in b))
-                        for b in micro:
-                            x, w = pt_sft.to_tensors(arows, b, dev); eng.step(x, w, denom=float(sup) / cfg["anchor"].get("alpha", 1.0))
-                    break
-                except torch.OutOfMemoryError:
-                    eng.zero_grads(); torch.cuda.empty_cache(); eng.recompute = True
-            gn = opt.step(lr=lr, clip=cfg["clip"]); stat.update(loss=round(loss, 5), gnorm=round(gn, 4), lr=lr, train_s=round(time.time() - t1, 1))
-            if not math.isfinite(loss): rec(event="nan", round=rd); raise RuntimeError("loss is not finite")
+            loss, gn, aq = policy_update(cfg, eng, opt, seqs, used, lr, rd, rec, dev, arows, aq)
+            stat.update(loss=round(loss, 5), gnorm=round(gn, 4), lr=lr, train_s=round(time.time() - t1, 1))
             if smp is not None:
                 sy = smp.sync(model, sync_names); stat.update(sync_s=round(sy["write_s"] + sy["load_s"], 1))
         rec(**stat); hist.append(stat["ok_rate"]); say(f"rl {cfg['name']} round {rd}: {json.dumps({k_: stat[k_] for k_ in ('ok_rate', 'solved', 'signal', 'stop', 'mean_len', 'gen_tok_s', 'train_rows') if k_ in stat})}")

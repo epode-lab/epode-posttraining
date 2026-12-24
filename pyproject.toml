@@ -1,7 +1,7 @@
 # The post-training code is a set of pipelines (scripts run from their own folders on the training machines), not an importable
 # package. `pip install -e ".[dev]"` installs what the CPU tests need; `.[train]` adds what the trainers need on a GPU machine.
 [build-system]
-requires = ["setuptools>=64"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -9,18 +9,32 @@ name = "epode-posttraining"
 version = "0.2.0"
 description = "Post-training of the Epode language models: SFT, DPO, rejection-sampled fine-tuning, weight interpolation, thinking fine-tuning, RL with verifiable rewards, long context"
 readme = "README.md"
-license = {text = "Apache-2.0"}
+license = "Apache-2.0"
+license-files = ["LICENSE"]
 authors = [{name = "Yin Li"}]
 requires-python = ">=3.10"
-dependencies = ["numpy>=1.24"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Operating System :: OS Independent",
+    "Intended Audience :: Science/Research",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+dependencies = ["numpy>=1.24,<3"]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "ruff>=0.6", "torch>=2.4", "transformers>=4.56,<5", "tokenizers>=0.19,<0.23"]
-train = ["torch>=2.8", "transformers>=4.56", "safetensors>=0.4", "tokenizers>=0.19", "math-verify>=0.5"]
-serve = ["vllm>=0.34"]
+dev = ["pytest>=8,<10", "ruff>=0.6,<1", "torch>=2.4,<3", "transformers>=4.56,<5", "tokenizers>=0.19,<0.23"]
+train = ["torch>=2.8,<3", "transformers>=4.56,<5", "safetensors>=0.4,<1", "tokenizers>=0.19,<0.23", "math-verify>=0.5,<1"]
+serve = ["vllm>=0.34,<1"]
 
 [project.urls]
 Homepage = "https://github.com/epode-lab/epode-posttraining"
+Source = "https://github.com/epode-lab/epode-posttraining"
+Issues = "https://github.com/epode-lab/epode-posttraining/issues"
+Changelog = "https://github.com/epode-lab/epode-posttraining/blob/main/CHANGELOG.md"
+Specifications = "https://github.com/epode-lab/epode/tree/main/specs"
 
 [tool.setuptools]
 packages = []

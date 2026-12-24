@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+Correctness (each with a test):
+
+- **No optimizer step without a finished backward pass and a finite loss and gradient.**
+  - `CompactAdamW.step` raises `NonFiniteGradient` before it changes anything (weights, moments, master copies, step count)
+    when the gradient norm is NaN or infinite.
+  - SFT, DPO, RL and long-context training check the loss before the step, not after it.
+  - RL: three out-of-memory errors in one round raise instead of stepping on a missing gradient. The retry restores the anchor
+    queue, so it trains on the same rows. The update is now `pt_rl.policy_update`, testable on its own.
+
+- `engine/pt_reference.py`: `ReferenceEngine`, the training step of `PTEngine` written with plain PyTorch autograd, for any
+  device. `pt_sft.train` and `pt_dpo.train` run on it unchanged. It drives the post-training stage of Tiny Epode on CPU, and its
+  tests check it against autograd and under the SFT trainer.
+- The integration CI of the five code repositories (Tiny Epode included) now runs for this repository too. On a tag, the source
+  archive and `SHA256SUMS` are attached to the GitHub release.
+- Packaging metadata in the same shape as the other repositories, with bounded dependencies.
+
 ## 0.2.0 (2026-12-24)
 
 - Tests of what each trainer family must get right: SFT loss weights and batching, DPO layout and the gradient of its loss, GRPO

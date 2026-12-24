@@ -126,12 +126,13 @@ pip install -e ".[dev]" --extra-index-url https://download.pytorch.org/whl/cpu
 python -m pytest
 ```
 
-CPU only, about a minute, run in CI on Python 3.10 and 3.12:
+CPU only, about a minute, run in CI on Python 3.10 and 3.12. The same trainers also run in [Tiny Epode](https://github.com/epode-lab/epode/blob/main/tiny/README.md), which post-trains a tiny model with them on CPU in the integration CI:
 
 | Test | What it checks |
 |---|---|
 | `tests/test_chat_render.py` | the chat renderer: token layout, loss mask, end token, control strings typed inside a message |
 | `tests/test_trainers.py` | SFT (loss weights at the predicting position, batching, step token counts), DPO (layout, mask, the weighted gradient equals the gradient of the DPO loss), RL (GRPO advantages, clipping, negative scale, rejection-sampled selection, weight alignment), the compact AdamW against `torch.optim.AdamW`, weight interpolation |
+| `tests/test_reference_engine.py` | `engine/pt_reference.py`, the training step in plain PyTorch with the interface of the GPU engine: loss and gradient against autograd, frozen groups, the per-row log-probabilities DPO uses, and `pt_sft.train` running on it |
 | `tests/test_selftests.py` | runs the self-tests kept next to their code: `lcreason/code/test_code.py`, `reasoning/test_reasoning.py`, and `engine/test_tiny.py` (the engines on a tiny random Epode model: gradients against autograd, expert slices, the length-aware query factor, optimizer steps, delta round trips) |
 
 Checks that need a GPU, model weights or the Odyssey tokenizer, run on the training machine:

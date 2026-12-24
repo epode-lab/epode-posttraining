@@ -30,6 +30,10 @@ def _sumsq(g):
     return g.float().pow(2).sum()
 
 
+class NonFiniteGradient(FloatingPointError):
+    """The gradient norm is NaN or infinite; the optimizer made no update (weights, moments, master copies and step count unchanged)."""
+
+
 class CompactAdamW:
     def __init__(s, model, lr, betas=(0.9, 0.95), eps=1e-8, weight_decay=0.0, moment_dtype=torch.bfloat16, lr_mult=None, no_decay=("emb", "norm", "n1", "n2", "qn", "kn", "lam", "router"), named=None, lr_exact=None):
         s.lr, s.b1, s.b2, s.eps, s.wd, s.t = lr, betas[0], betas[1], eps, weight_decay, 0
@@ -46,13 +50,16 @@ class CompactAdamW:
         return float(torch.stack([_sumsq(p.grad.reshape(-1)) for p in s.ps]).sum().sqrt()) * scale
 
     @torch.no_grad()
-    def step(s, lr=None, grad_scale=1.0, clip=None):
+    def step(s, lr=None, grad_scale=1.0, clip=None, check_finite=True):
         """One AdamW update from the gradient sums in .grad (multiplied by grad_scale, e.g. 1 / micro-batches), then zero them.
-        clip: maximum global gradient norm (after grad_scale). Returns the gradient norm when clip is given."""
+        clip: maximum global gradient norm (after grad_scale). Returns the gradient norm when clip is given (or check_finite is on).
+        check_finite: before anything is changed, raise NonFiniteGradient if the gradient norm is NaN or infinite."""
         lr = s.lr if lr is None else lr; gn = None
-        if clip is not None:
+        if clip is not None or check_finite:
             gn = s.grad_norm(grad_scale)
-            if gn > clip: grad_scale *= clip / gn
+            if not math.isfinite(gn):
+                raise NonFiniteGradient(f"gradient norm is {gn}; no update was made")
+            if clip is not None and gn > clip: grad_scale *= clip / gn
         s.t += 1
         c1, c2 = 1 - s.b1 ** s.t, math.sqrt(1 - s.b2 ** s.t)
         for i, p in enumerate(s.ps):

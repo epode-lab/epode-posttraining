@@ -98,7 +98,7 @@ def test_one_out_of_memory_error_is_retried_on_the_same_rows():
     (loss2, _, aq2), opt2, ev2 = _round(FakeEng(oom=1), anchor=True)
     assert opt1.steps == opt2.steps == 1 and loss1 == loss2
     assert [sorted(b) for b in aq1] == [sorted(b) for b in aq2]            # the failed attempt did not use up anchor rows
-    assert [e["event"] for e in ev2] == ["oom_retry"]
+    assert [e["event"] for e in ev2] == ["oom_retry", "anchor"]          # the anchor loss is logged on its own
 
 
 def test_a_nan_loss_raises_without_a_step():
@@ -128,3 +128,62 @@ def test_sft_stops_on_a_nan_loss_with_the_weights_unchanged(tmp_path):
     with pytest.raises(RuntimeError, match="no update was made"):
         pt_sft.train(dict(train=str(tmp_path / "t.jsonl"), out=str(tmp_path / "o"), micro_tokens=4096, step_tokens=1, epochs=1), m, eng=eng)
     assert all(torch.equal(before[n], p) for n, p in m.named_parameters())
+
+
+def test_a_file_that_fails_half_way_is_not_cached(tmp_path):
+    p = tmp_path / "rows.jsonl"
+    p.write_text(json.dumps({"ids": [1, 2, 3], "mask": [0, 1, 1]}) + "\n{broken\n")
+    for _ in range(2):                                               # the second read must fail too, not return the first row
+        with pytest.raises(json.JSONDecodeError):
+            pt_sft.load_rows(str(p), 2048)
+
+
+def test_sft_and_dpo_refuse_a_run_without_a_single_step(tmp_path):
+    import pt_dpo
+    p = tmp_path / "rows.jsonl"
+    p.write_text(json.dumps({"ids": list(range(10, 20)), "mask": [0] * 5 + [1] * 5}) + "\n")
+    with pytest.raises(ValueError, match="no optimizer step"):
+        pt_sft.train(dict(train=str(p), out=str(tmp_path / "o"), step_tokens=1000), _lin(), eng=FakeEng(oom=0))
+    assert pt_sft.group_steps(pt_sft.load_rows(str(p), 2048), [[0]], 1000) == []        # the plan that used to end silently
+
+
+class AnchorEng(FakeEng):
+    """The policy rows give a finite loss, the anchor rows (called with a larger denominator here) a NaN."""
+
+    def step(self, x, w, denom=None):
+        self.calls += 1
+        return (float("nan") if denom and denom > 100 else 1.0), int((w != 0).sum())
+
+
+def _anchor_round(eng, arows, tokens=10):
+    seqs = [(np.arange(12, dtype=np.int64), 4, 0.5)]
+    cfg = dict(micro_tokens=4096, clip=1.0, seed=0, anchor=dict(tokens=tokens, alpha=0.01))
+    opt, events = FakeOpt(), []
+    try:
+        return pt_rl.policy_update(cfg, eng, opt, seqs, used=1, lr=1e-6, rd=1, rec=lambda **k: events.append(k), dev="cpu", arows=arows, aq=[])
+    finally:
+        _anchor_round.steps, _anchor_round.events = opt.steps, events
+
+
+def test_a_nan_anchor_loss_raises_without_a_step():
+    arows = [(np.arange(20, dtype=np.int64), np.r_[np.zeros(5), np.ones(15)].astype(np.float32))]
+    with pytest.raises(RuntimeError, match="not finite"):
+        _anchor_round(AnchorEng(oom=0), arows)
+    assert _anchor_round.steps == 0 and _anchor_round.events[-1]["event"] == "nan"
+
+
+def test_anchor_rows_that_cannot_supervise_anything_are_refused():
+    with pytest.raises(ValueError, match="no rows"):
+        _anchor_round(FakeEng(oom=0), [])
+    unsupervised = [(np.arange(20, dtype=np.int64), np.zeros(20, dtype=np.float32))]
+    with pytest.raises(ValueError, match="no supervised tokens"):                  # this used to loop for ever
+        _anchor_round(FakeEng(oom=0), unsupervised)
+
+
+def test_top_p_below_one_needs_the_sampler_that_applies_it():
+    pt_rl.check_sampling(dict(top_p=1.0))
+    pt_rl.check_sampling(dict(top_p=0.9, sampler="vllm"))
+    with pytest.raises(ValueError, match="does not apply top_p"):
+        pt_rl.check_sampling(dict(top_p=0.9))
+    with pytest.raises(ValueError, match="compare"):
+        pt_rl.check_sampling(dict(top_p=0.9, sampler="vllm", sampler_compare=8))

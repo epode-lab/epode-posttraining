@@ -122,6 +122,7 @@ def train(cfg, model, eng_all, R, ev=None, say=print):
     def rec(**kw):
         lf.write(json.dumps(kw) + "\n"); lf.flush()
     rec(event="start", algo=cfg["algo"], pool=len(pool), rounds=cfg["rounds"], prompts=cfg["prompts"], k=k, temp=cfg["temp"], trained_params=eng.n_train, groups=cfg["groups"])
+    check_sampling(cfg)
     t_all = time.time(); hist = []; smp = None
     if cfg["sampler"]:
         from pt_vllm import VllmSampler
@@ -142,6 +143,16 @@ def train(cfg, model, eng_all, R, ev=None, say=print):
         if smp is not None: smp.stop()
 
 
+def check_sampling(cfg):
+    """The in-process sampler (pt_eval.generate) applies the temperature but not top_p; the vLLM sampler applies both. With top_p < 1
+    the two would draw from different distributions, so top_p < 1 needs the vLLM sampler, and a comparison of the two needs top_p 1."""
+    top_p = float(cfg.get("top_p", 1.0))
+    if top_p < 1.0 and not cfg.get("sampler"):
+        raise ValueError(f"top_p={top_p} needs the vLLM sampler: the in-process sampler does not apply top_p")
+    if top_p < 1.0 and cfg.get("sampler_compare"):
+        raise ValueError(f"sampler_compare with top_p={top_p} would compare different distributions (the in-process sampler has no top_p)")
+
+
 def policy_update(cfg, eng, opt, seqs, used, lr, rd, rec, dev, arows=None, aq=None, attempts=3):
     """One policy update of a round: the backward pass over the advantage-weighted rows (and the anchor rows, if any), then the
     optimizer step. Returns (loss, gradient norm, anchor queue).
@@ -156,17 +167,23 @@ def policy_update(cfg, eng, opt, seqs, used, lr, rd, rec, dev, arows=None, aq=No
             for b in batches(seqs, cfg["micro_tokens"]):
                 x, w = tensors(seqs, b, dev)
                 loss += eng.step(x, w, denom=float(used))[0]
+            anchor_loss = 0.0
             if cfg.get("anchor"):                                       # ordinary supervised rows in the same step
-                sup, micro = 0, []
+                if not arows:
+                    raise ValueError("the anchor set has no rows")
+                sup, micro, passes = 0, [], 0
                 while sup < cfg["anchor"]["tokens"]:
                     if not aq:
+                        if passes and sup == 0:                         # a whole pass added nothing: the rows supervise no token
+                            raise ValueError("the anchor rows have no supervised tokens")
                         aq = pt_sft.make_batches(arows, cfg["micro_tokens"], cfg["seed"], rd)
+                        passes += 1
                     b = aq.pop()
                     micro.append(b)
                     sup += int(sum(arows[i][1][1:].sum() for i in b))
                 for b in micro:
                     x, w = pt_sft.to_tensors(arows, b, dev)
-                    eng.step(x, w, denom=float(sup) / cfg["anchor"].get("alpha", 1.0))
+                    anchor_loss += eng.step(x, w, denom=float(sup) / cfg["anchor"].get("alpha", 1.0))[0]
             break
         except torch.OutOfMemoryError:
             eng.zero_grads()
@@ -177,9 +194,11 @@ def policy_update(cfg, eng, opt, seqs, used, lr, rd, rec, dev, arows=None, aq=No
     else:
         rec(event="oom", round=rd)
         raise RuntimeError(f"out of memory {attempts} times in one round; no update was made")
-    if not math.isfinite(loss):
-        rec(event="nan", round=rd)
+    if not (math.isfinite(loss) and math.isfinite(anchor_loss)):        # the policy loss and the anchor loss, each checked
+        rec(event="nan", round=rd, loss=loss, anchor_loss=anchor_loss)
         raise RuntimeError("loss is not finite; no update was made")
+    if cfg.get("anchor"):
+        rec(event="anchor", round=rd, loss=round(anchor_loss, 5))
     gn = opt.step(lr=lr, clip=cfg["clip"])                              # raises before any change on a non-finite gradient
     return loss, gn, aq
 

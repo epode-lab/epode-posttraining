@@ -20,11 +20,12 @@ _ROWS = {}                                              # (path, max_len, limit)
 def load_rows(path, max_len, limit=0):
     key = (path, max_len, limit, os.path.getmtime(path))
     if key in _ROWS: return _ROWS[key]
-    rows = _ROWS.setdefault(key, [])
+    rows = []                                           # parsed whole first: a file that fails half-way is never cached
     for l in open(path):
         r = json.loads(l)
         if 2 <= len(r["ids"]) <= max_len and sum(r["mask"]) > 0: rows.append((np.asarray(r["ids"], dtype=np.int64), np.asarray(r["mask"], dtype=np.float32)))
         if limit and len(rows) >= limit: break
+    _ROWS[key] = rows
     return rows
 
 
@@ -78,15 +79,18 @@ def train(cfg, model, eng=None, log=print):
     cfg = {**DEFAULTS, **cfg}; out = cfg["out"]; os.makedirs(out, exist_ok=True); dev = next(model.parameters()).device
     json.dump(cfg, open(os.path.join(out, "run_config.json"), "w"), indent=1)
     rows = load_rows(cfg["train"], cfg["max_len"]); drows = load_rows(cfg["dev"], cfg["max_len"], cfg["dev_rows"]) if cfg.get("dev") else []
+    plan = [group_steps(rows, make_batches(rows, cfg["micro_tokens"], cfg["seed"], ep), cfg["step_tokens"]) for ep in range(cfg["epochs"])]
+    total = sum(len(p) for p in plan)
+    if cfg["max_steps"]: total = min(total, cfg["max_steps"])
+    if total <= 0:                       # a run that would end without one update is a mistake, not a result (checked before any allocation)
+        raise ValueError(f"no optimizer step to make: {len(rows)} rows with {int(sum(r[1][1:].sum() for r in rows))} supervised tokens "
+                         f"give no step of {cfg['step_tokens']} tokens (a last step needs at least half)")
     if eng is None:
         eng = PTEngine(model, tuple(cfg["groups"].split(",")))
         eng.reorder_experts(to_tensors(rows, make_batches(rows, cfg["micro_tokens"], cfg["seed"], 0)[0], dev)[0])
     from pt_engine import lr_mult_exact
     opt = CompactAdamW(model, lr=cfg["lr"], betas=(cfg["beta1"], cfg["beta2"]), weight_decay=cfg["weight_decay"], lr_mult=cfg["lr_mult"], named=eng.named,
                        lr_exact=lr_mult_exact(eng.named, cfg.get("lr_mult_group")))       # e.g. {"experts": 0.5, "router": 0.1}
-    plan = [group_steps(rows, make_batches(rows, cfg["micro_tokens"], cfg["seed"], ep), cfg["step_tokens"]) for ep in range(cfg["epochs"])]
-    total = sum(len(p) for p in plan)
-    if cfg["max_steps"]: total = min(total, cfg["max_steps"])
     warm = max(1, int(total * cfg["warmup_ratio"]))
     def lr_at(s):
         if s < warm: return cfg["lr"] * (s + 1) / warm

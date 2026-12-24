@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- `pt_sft.load_rows` caches a file only after it was parsed whole (a file that failed half-way used to be served from the cache
+  with the rows read so far).
+- SFT and DPO refuse a run that would make no optimizer step; SFT checks this before the engine and the optimizer are built.
+- RL anchor rows: their loss is checked before the step and logged on its own. An empty anchor set, or one with no supervised
+  token (which looped for ever), is an error.
+- RL: `top_p < 1` needs the vLLM sampler (the in-process sampler does not apply it), and so does a sampler comparison
+  (`check_sampling`).
+
 Correctness (each with a test):
 
 - **No optimizer step without a finished backward pass and a finite loss and gradient.**

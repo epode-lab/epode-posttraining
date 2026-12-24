@@ -76,6 +76,8 @@ def train(cfg, model, eng, R):
             cur.append(b); n += len(b)
             if n >= cfg["step_pairs"]: plan.append((cur, n)); cur, n = [], 0
     total = min(len(plan), cfg["max_steps"]) if cfg["max_steps"] else len(plan); warm = max(1, int(total * cfg["warmup_ratio"]))
+    if total <= 0:
+        raise ValueError(f"no optimizer step to make: {len(pairs)} pairs give no step of {cfg['step_pairs']} pairs")
     def lr_at(s):
         if s < warm: return cfg["lr"] * (s + 1) / warm
         p = (s - warm) / max(1, total - warm); lo = cfg["min_lr_ratio"]; return cfg["lr"] * (lo + (1 - lo) * 0.5 * (1 + math.cos(math.pi * min(1.0, p))))
